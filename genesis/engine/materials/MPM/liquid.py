@@ -55,10 +55,10 @@ class Liquid(Base):
         return F_new, S_new, Jp_new
 
     @ti.func
-    def update_stress(self, U, S, V, F_tmp, F_new, J, Jp, actu, m_dir):
+    def update_stress(self, U, S, V, F_tmp, F_new, J, Jp, actu, m_dir, mu, lam):
         # NOTE: class member function inheritance will still introduce redundant computation graph in taichi
-        stress = 2 * self._mu * (F_tmp - U @ V.transpose()) @ F_tmp.transpose() + ti.Matrix.identity(
+        stress = 2 * mu * (F_tmp - U @ V.transpose()) @ F_tmp.transpose() + ti.Matrix.identity(
             gs.ti_float, 3
-        ) * self._lam * J * (J - 1)
+        ) * lam * J * (J - 1)
 
         return stress

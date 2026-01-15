@@ -77,13 +77,13 @@ class Sand(Base):
         return F_new, S_new, Jp_new
 
     @ti.func
-    def update_stress(self, U, S, V, F_tmp, F_new, J, Jp, actu, m_dir):
+    def update_stress(self, U, S, V, F_tmp, F_new, J, Jp, actu, m_dir, mu, lam):
         log_S_sum = gs.ti_float(0.0)
         center = ti.Matrix.zero(gs.ti_float, 3, 3)
         for i in ti.static(range(3)):
             log_S_sum += ti.log(S[i, i])
-            center[i, i] = 2.0 * self._mu * ti.log(S[i, i]) * (1 / S[i, i])
+            center[i, i] = 2.0 * mu * ti.log(S[i, i]) * (1 / S[i, i])
         for i in ti.static(range(3)):
-            center[i, i] += self._lam * log_S_sum * (1 / S[i, i])
+            center[i, i] += lam * log_S_sum * (1 / S[i, i])
         stress = U @ center @ V.transpose() @ F_new.transpose()
         return stress

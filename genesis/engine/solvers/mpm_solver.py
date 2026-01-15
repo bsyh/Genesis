@@ -101,6 +101,8 @@ class MPMSolver(Solver):
             S=gs.ti_mat3,  # SVD
             actu=gs.ti_float,  # actuation
             Jp=gs.ti_float,  # volume ratio
+            mu=gs.ti_float,  # material parameter
+            lam=gs.ti_float,  # material parameter
         )
 
         # dynamic particle state without gradient
@@ -355,6 +357,8 @@ class MPMSolver(Solver):
                             Jp=self.particles[f, i_p, i_b].Jp,
                             actu=self.particles[f, i_p, i_b].actu,
                             m_dir=self.particles_info[i_p].muscle_direction,
+                            mu=self.particles[f, i_p, i_b].mu,
+                            lam=self.particles[f, i_p, i_b].lam,
                         )
                 stress = (-self.substep_dt * self._particle_volume * 4 * self._inv_dx * self._inv_dx) * stress
                 affine = stress + self.particles_info[i_p].mass * self.particles[f, i_p, i_b].C
@@ -453,6 +457,8 @@ class MPMSolver(Solver):
                 self.particles[f + 1, i_p, i_b].vel = new_vel
                 self.particles[f + 1, i_p, i_b].C = new_C
                 self.particles[f + 1, i_p, i_b].pos = new_pos
+                self.particles[f + 1, i_p, i_b].mu = self.particles[f, i_p, i_b].mu
+                self.particles[f + 1, i_p, i_b].lam = self.particles[f, i_p, i_b].lam
 
             else:
                 self.particles[f + 1, i_p, i_b].vel = self.particles[f, i_p, i_b].vel
@@ -460,6 +466,9 @@ class MPMSolver(Solver):
                 self.particles[f + 1, i_p, i_b].C = self.particles[f, i_p, i_b].C
                 self.particles[f + 1, i_p, i_b].F = self.particles[f, i_p, i_b].F
                 self.particles[f + 1, i_p, i_b].Jp = self.particles[f, i_p, i_b].Jp
+                self.particles[f + 1, i_p, i_b].mu = self.particles[f, i_p, i_b].mu
+                self.particles[f + 1, i_p, i_b].lam = self.particles[f, i_p, i_b].lam
+                self.particles[f + 1, i_p, i_b].actu = self.particles[f, i_p, i_b].actu # Copy actu just in case
 
             self.particles_ng[f + 1, i_p, i_b].active = self.particles_ng[f, i_p, i_b].active
 
@@ -526,6 +535,8 @@ class MPMSolver(Solver):
             self.particles[target, i_p, i_b].F = self.particles[source, i_p, i_b].F
             self.particles[target, i_p, i_b].C = self.particles[source, i_p, i_b].C
             self.particles[target, i_p, i_b].Jp = self.particles[source, i_p, i_b].Jp
+            self.particles[target, i_p, i_b].mu = self.particles[source, i_p, i_b].mu
+            self.particles[target, i_p, i_b].lam = self.particles[source, i_p, i_b].lam
 
             self.particles_ng[target, i_p, i_b].active = self.particles_ng[source, i_p, i_b].active
 
@@ -537,6 +548,8 @@ class MPMSolver(Solver):
             self.particles.grad[target, i_p, i_b].F = self.particles.grad[source, i_p, i_b].F
             self.particles.grad[target, i_p, i_b].C = self.particles.grad[source, i_p, i_b].C
             self.particles.grad[target, i_p, i_b].Jp = self.particles.grad[source, i_p, i_b].Jp
+            self.particles.grad[target, i_p, i_b].mu = self.particles.grad[source, i_p, i_b].mu
+            self.particles.grad[target, i_p, i_b].lam = self.particles.grad[source, i_p, i_b].lam
             self.particles_ng[target, i_p, i_b].active = self.particles_ng[source, i_p, i_b].active
 
     @ti.kernel
@@ -564,6 +577,8 @@ class MPMSolver(Solver):
             self.particles.grad[i_f, i_p, i_b].U = ti.Matrix.zero(gs.ti_float, 3, 3)
             self.particles.grad[i_f, i_p, i_b].V = ti.Matrix.zero(gs.ti_float, 3, 3)
             self.particles.grad[i_f, i_p, i_b].S = ti.Matrix.zero(gs.ti_float, 3, 3)
+            self.particles.grad[i_f, i_p, i_b].mu = gs.ti_float(0.0)
+            self.particles.grad[i_f, i_p, i_b].lam = gs.ti_float(0.0)
 
     # ------------------------------------------------------------------------------------
     # ------------------------------------ gradient --------------------------------------
@@ -777,6 +792,8 @@ class MPMSolver(Solver):
         material_idx: ti.i32,
         mat_default_Jp: ti.f32,
         mat_rho: ti.f32,
+        mat_mu: ti.f32,
+        mat_lam: ti.f32,
         pos: ti.types.ndarray(),  # shape [n_particles, 3]
     ):
         for i_p_ in range(n_particles):
@@ -801,6 +818,8 @@ class MPMSolver(Solver):
             self.particles[f, i_p, i_b].C = ti.Matrix.zero(gs.ti_float, 3, 3)
             self.particles[f, i_p, i_b].Jp = mat_default_Jp
             self.particles[f, i_p, i_b].actu = gs.ti_float(0.0)
+            self.particles[f, i_p, i_b].mu = mat_mu
+            self.particles[f, i_p, i_b].lam = mat_lam
 
     @ti.kernel
     def _kernel_set_particles_pos(
@@ -1009,6 +1028,60 @@ class MPMSolver(Solver):
         total_mass = total_mass / self._particle_volume_scale
         for i_b_ in range(envs_idx.shape[0]):
             mass[i_b_] = total_mass
+
+    @ti.kernel
+    def _kernel_set_particles_mu(
+        self,
+        f: ti.i32,
+        particles_idx: ti.types.ndarray(),
+        envs_idx: ti.types.ndarray(),
+        mus: ti.types.ndarray(),  # shape [B, n_particles]
+    ):
+        for i_p_, i_b_ in ti.ndrange(particles_idx.shape[1], envs_idx.shape[0]):
+            i_p = particles_idx[i_b_, i_p_]
+            i_b = envs_idx[i_b_]
+            self.particles[f, i_p, i_b].mu = mus[i_b_, i_p_]
+
+    @ti.kernel
+    def _kernel_set_particles_lam(
+        self,
+        f: ti.i32,
+        particles_idx: ti.types.ndarray(),
+        envs_idx: ti.types.ndarray(),
+        lams: ti.types.ndarray(),  # shape [B, n_particles]
+    ):
+        for i_p_, i_b_ in ti.ndrange(particles_idx.shape[1], envs_idx.shape[0]):
+            i_p = particles_idx[i_b_, i_p_]
+            i_b = envs_idx[i_b_]
+            self.particles[f, i_p, i_b].lam = lams[i_b_, i_p_]
+
+    @ti.kernel
+    def _kernel_get_particles_mu_grad(
+        self,
+        f: ti.i32,
+        particle_start: ti.i32,
+        n_particles: ti.i32,
+        envs_idx: ti.types.ndarray(),
+        mus_grad: ti.types.ndarray(),  # shape [B, n_particles]
+    ):
+        for i_p_, i_b_ in ti.ndrange(n_particles, envs_idx.shape[0]):
+            i_p = i_p_ + particle_start
+            i_b = envs_idx[i_b_]
+            mus_grad[i_b_, i_p_] = self.particles.grad[f, i_p, i_b].mu
+
+    @ti.kernel
+    def _kernel_get_particles_lam_grad(
+        self,
+        f: ti.i32,
+        particle_start: ti.i32,
+        n_particles: ti.i32,
+        envs_idx: ti.types.ndarray(),
+        lams_grad: ti.types.ndarray(),  # shape [B, n_particles]
+    ):
+        for i_p_, i_b_ in ti.ndrange(n_particles, envs_idx.shape[0]):
+            i_p = i_p_ + particle_start
+            i_b = envs_idx[i_b_]
+            lams_grad[i_b_, i_p_] = self.particles.grad[f, i_p, i_b].lam
 
     # ------------------------------------------------------------------------------------
     # ----------------------------------- properties -------------------------------------

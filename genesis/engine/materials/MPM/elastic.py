@@ -67,17 +67,17 @@ class Elastic(Base):
         return F_new, S_new, Jp_new
 
     @ti.func
-    def update_stress_corotation(self, U, S, V, F_tmp, F_new, J, Jp, actu, m_dir):
-        stress = 2 * self._mu * (F_new - U @ V.transpose()) @ F_new.transpose() + ti.Matrix.identity(
+    def update_stress_corotation(self, U, S, V, F_tmp, F_new, J, Jp, actu, m_dir, mu, lam):
+        stress = 2 * mu * (F_new - U @ V.transpose()) @ F_new.transpose() + ti.Matrix.identity(
             gs.ti_float, 3
-        ) * self._lam * J * (J - 1)
+        ) * lam * J * (J - 1)
 
         return stress
 
     @ti.func
-    def update_stress_neohooken(self, U, S, V, F_tmp, F_new, J, Jp, actu, m_dir):
-        stress = self._mu * (F_tmp @ F_tmp.transpose()) + ti.Matrix.identity(gs.ti_float, 3) * (
-            self._lam * ti.log(J) - self._mu
+    def update_stress_neohooken(self, U, S, V, F_tmp, F_new, J, Jp, actu, m_dir, mu, lam):
+        stress = mu * (F_tmp @ F_tmp.transpose()) + ti.Matrix.identity(gs.ti_float, 3) * (
+            lam * ti.log(J) - mu
         )
 
         return stress

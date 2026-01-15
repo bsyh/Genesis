@@ -70,12 +70,12 @@ class Snow(ElastoPlastic):
         return F_new, S_new, Jp_new
 
     @ti.func
-    def update_stress(self, U, S, V, F_tmp, F_new, J, Jp, actu, m_dir):
+    def update_stress(self, U, S, V, F_tmp, F_new, J, Jp, actu, m_dir, mu, lam):
         # Hardening coefficient: material harder when compressed
         h = ti.exp(10 * (1.0 - Jp))
-        mu, lam = self._mu * h, self._lam * h
+        mu_h, lam_h = mu * h, lam * h
 
         r = U @ V.transpose()
-        stress = 2 * mu * (F_new - r) @ F_new.transpose() + ti.Matrix.identity(gs.ti_float, 3) * lam * J * (J - 1)
+        stress = 2 * mu_h * (F_new - r) @ F_new.transpose() + ti.Matrix.identity(gs.ti_float, 3) * lam_h * J * (J - 1)
 
         return stress

@@ -95,6 +95,8 @@ class MPMEntity(ParticleEntity):
             self._material.idx,
             self._material._default_Jp,
             self._material.rho,
+            self._material._mu,
+            self._material._lam,
             self._particles,
         )
 
@@ -126,6 +128,8 @@ class MPMEntity(ParticleEntity):
             self._solver.particles.grad[f, i_global, i_b].V = 0
             self._solver.particles.grad[f, i_global, i_b].S = 0
             self._solver.particles.grad[f, i_global, i_b].actu = 0
+            self._solver.particles.grad[f, i_global, i_b].mu = 0
+            self._solver.particles.grad[f, i_global, i_b].lam = 0
 
     def add_grad_from_state(self, state):
         """
@@ -470,6 +474,44 @@ class MPMEntity(ParticleEntity):
         if self._scene.n_envs == 0:
             actus = actus.squeeze(0)
         return actus
+
+    @gs.assert_built
+    def set_particles_mu(self, mus, particles_idx_local=None, envs_idx=None, *, unsafe=False):
+        envs_idx = self._scene._sanitize_envs_idx(envs_idx, unsafe=unsafe)
+        particles_idx_local = self._sanitize_particles_idx_local(particles_idx_local, envs_idx, unsafe=unsafe)
+        mus = self._sanitize_particles_tensor((), gs.tc_float, mus, particles_idx_local, envs_idx)
+        self.solver._kernel_set_particles_mu(
+            self._sim.cur_substep_local, particles_idx_local + self._particle_start, envs_idx, mus
+        )
+
+    @gs.assert_built
+    def set_particles_lam(self, lams, particles_idx_local=None, envs_idx=None, *, unsafe=False):
+        envs_idx = self._scene._sanitize_envs_idx(envs_idx, unsafe=unsafe)
+        particles_idx_local = self._sanitize_particles_idx_local(particles_idx_local, envs_idx, unsafe=unsafe)
+        lams = self._sanitize_particles_tensor((), gs.tc_float, lams, particles_idx_local, envs_idx)
+        self.solver._kernel_set_particles_lam(
+            self._sim.cur_substep_local, particles_idx_local + self._particle_start, envs_idx, lams
+        )
+
+    def get_particles_mu_grad(self, envs_idx=None, *, unsafe=False):
+        envs_idx = self._scene._sanitize_envs_idx(envs_idx, unsafe=unsafe)
+        mus_grad = torch.empty((len(envs_idx), self.n_particles), dtype=gs.tc_float, device=gs.device)
+        self.solver._kernel_get_particles_mu_grad(
+            self._sim.cur_substep_local, self._particle_start, self.n_particles, envs_idx, mus_grad
+        )
+        if self._scene.n_envs == 0:
+            mus_grad = mus_grad.squeeze(0)
+        return mus_grad
+
+    def get_particles_lam_grad(self, envs_idx=None, *, unsafe=False):
+        envs_idx = self._scene._sanitize_envs_idx(envs_idx, unsafe=unsafe)
+        lams_grad = torch.empty((len(envs_idx), self.n_particles), dtype=gs.tc_float, device=gs.device)
+        self.solver._kernel_get_particles_lam_grad(
+            self._sim.cur_substep_local, self._particle_start, self.n_particles, envs_idx, lams_grad
+        )
+        if self._scene.n_envs == 0:
+            lams_grad = lams_grad.squeeze(0)
+        return lams_grad
 
     @assert_muscle
     def set_muscle_group(self, muscle_group):

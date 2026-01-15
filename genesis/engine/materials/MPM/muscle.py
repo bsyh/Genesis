@@ -55,8 +55,8 @@ class Muscle(Elastic):
         self._n_groups = n_groups
 
     @ti.func
-    def _update_stress_with_actuation(self, U, S, V, F_tmp, F_new, J, Jp, actu, m_dir):
-        stress = self._update_stress_without_actuation(U, S, V, F_tmp, F_new, J, Jp, actu, m_dir)
+    def _update_stress_with_actuation(self, U, S, V, F_tmp, F_new, J, Jp, actu, m_dir, mu, lam):
+        stress = self._update_stress_without_actuation(U, S, V, F_tmp, F_new, J, Jp, actu, m_dir, mu, lam)
 
         # TODO: need to consider rotation in deformation gradient
         AAt = m_dir.outer_product(m_dir)

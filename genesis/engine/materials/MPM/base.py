@@ -81,11 +81,11 @@ class Base(Material):
         raise NotImplementedError
 
     @ti.func
-    def update_stress(self, U, S, V, F_tmp, F_new, J, Jp, actu, m_dir):
+    def update_stress(self, U, S, V, F_tmp, F_new, J, Jp, actu, m_dir, mu, lam):
         # NOTE: class member function inheritance will still introduce redundant computation graph in taichi
-        stress = 2 * self._mu * (F_new - U @ V.transpose()) @ F_new.transpose() + ti.Matrix.identity(
+        stress = 2 * mu * (F_new - U @ V.transpose()) @ F_new.transpose() + ti.Matrix.identity(
             gs.ti_float, 3
-        ) * self._lam * J * (J - 1)
+        ) * lam * J * (J - 1)
 
         return stress
 
